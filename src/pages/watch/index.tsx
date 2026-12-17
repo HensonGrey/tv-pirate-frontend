@@ -8,13 +8,11 @@ import { savedHereSince } from '@/api/progress';
 import { fetchTitleDetail, type MediaItem, type MediaType } from '@/api/tmdb';
 import { useProgress } from '@/hooks/use-progress';
 import { continuePoint } from '@/lib/continuePoint';
-import { getPreferredProvider } from '@/lib/providerPreference';
 import { searchPath } from '@/lib/searchPath';
 import type { StoredUser } from '@/lib/authStorage';
 import ExpandableDescription from './expandable-description';
 import EpisodePanel from './episode-panel';
 import PlayerSection from './player-section';
-import ProviderPicker from './provider-picker';
 import WatchHeader from './watch-header';
 
 interface WatchPageProps {
@@ -48,10 +46,8 @@ export default function WatchPage({ mediaType, user, onLogout }: WatchPageProps)
     const [episode, setEpisode] = useState(1);
     // Seek target for the player's next mount; null = start from zero.
     const [resumeTarget, setResumeTarget] = useState<number | null>(null);
-    const [provider, setProvider] = useState<string | null>(getPreferredProvider());
 
-    // Live position shared with ProgressTracker: a provider switch remounts
-    // the player and continues from here.
+    // Live position shared with ProgressTracker: a new player mount continues from here.
     const lastPositionRef = useRef(0);
     // True while this device is playing: the page won't move under a running video.
     const playingRef = useRef(false);
@@ -178,7 +174,6 @@ export default function WatchPage({ mediaType, user, onLogout }: WatchPageProps)
                     <div className="grid gap-5 sm:grid-cols-[1fr_280px] lg:grid-cols-[1fr_360px]">
                         <PlayerSection
                             item={item}
-                            provider={provider}
                             selection={selection}
                             resumeTarget={resumeTarget}
                             onResumeConsumed={() => setResumeTarget(null)}
@@ -212,8 +207,6 @@ export default function WatchPage({ mediaType, user, onLogout }: WatchPageProps)
                                         )}
                                     </div>
                                 )}
-
-                                <ProviderPicker provider={provider} onChange={setProvider} />
                             </div>
                         </div>
                     </div>

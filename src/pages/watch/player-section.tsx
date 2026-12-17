@@ -1,28 +1,26 @@
-import type { RefObject } from 'react';
+import { useState, type RefObject } from 'react';
 import { LoaderCircle, Play } from 'lucide-react';
 import type { MediaItem } from '@/api/tmdb';
 import type { StreamSourceDto } from '@/api/stream';
+import SourceMenu from './source-menu';
 import VideoPlayer from './video-player';
 import { usePlayback } from './use-playback';
 import { useSubtitleCues } from './use-subtitle-cues';
 import type { WatchSelection } from './watch-selection';
 
-/** Pick the row to play without asking the user: exact 720p wins, else the
- * highest row ≤ 720p, else the lowest row ("auto" rows sort last, so they
- * only win when nothing numeric exists). */
+/** Pick the row to play without asking the user: the tallest numeric row wins;
+ * "auto" rows only win when nothing numeric exists. */
 function pickDefaultSource(sources: StreamSourceDto[]): StreamSourceDto | null {
     if (sources.length === 0) return null;
     const numeric = sources.filter((s) => /^\d+p$/.test(s.quality));
-    const exact = numeric.find((s) => s.quality === '720p');
-    if (exact) return exact;
-    const under = numeric.filter((s) => parseInt(s.quality, 10) <= 720);
-    if (under.length > 0) return under[under.length - 1];
-    return sources[0];
+    if (numeric.length === 0) return sources[0];
+    return numeric.reduce((best, s) =>
+        parseInt(s.quality, 10) > parseInt(best.quality, 10) ? s : best,
+    );
 }
 
 interface PlayerSectionProps {
     item: MediaItem;
-    provider: string | null;
     selection: WatchSelection;
     resumeTarget: number | null;
     onResumeConsumed: () => void;
@@ -38,17 +36,20 @@ interface PlayerSectionProps {
  * It runs the fetching (usePlayback, useSubtitleCues); VideoPlayer only plays. */
 export default function PlayerSection({
     item,
-    provider,
     selection,
     resumeTarget,
     onResumeConsumed,
     lastPositionRef,
     playingRef,
 }: PlayerSectionProps) {
-    const playback = usePlayback(provider, selection);
+    const playback = usePlayback(selection);
     const cues = useSubtitleCues(selection, playback.requested);
 
-    const source = pickDefaultSource(playback.sources ?? []);
+    // A pick from the source menu; once a new resolve replaces the sources it no longer
+    // matches, so the default pick takes over again by itself.
+    const [pickedUrl, setPickedUrl] = useState<string | null>(null);
+    const sources = playback.sources ?? [];
+    const source = sources.find((s) => s.proxyUrl === pickedUrl) ?? pickDefaultSource(sources);
     const episodeLabel =
         selection.season != null ? `S${selection.season}E${selection.episode}` : null;
     // The backdrop is wider than the poster — it fills the lg surface, which is taller than 16:9.
@@ -71,6 +72,15 @@ export default function PlayerSection({
                         onResumeConsumed={onResumeConsumed}
                         lastPositionRef={lastPositionRef}
                         playingRef={playingRef}
+                        sourceMenu={
+                            <SourceMenu
+                                sources={sources}
+                                current={source}
+                                providers={playback.providers}
+                                onPickSource={setPickedUrl}
+                                onPickProvider={playback.switchProvider}
+                            />
+                        }
                     />
                 ) : (
                     <div className="flex size-full flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -84,7 +94,6 @@ export default function PlayerSection({
                         {!playback.requested ? (
                             <button
                                 type="button"
-                                disabled={!provider}
                                 onClick={playback.play}
                                 // Fixed white, not theme tokens: this box is black in both themes.
                                 className="group relative flex flex-col items-center gap-3 rounded-2xl p-4 text-white outline-none focus-visible:ring-3 focus-visible:ring-gold/60 disabled:pointer-events-none disabled:opacity-50"
@@ -110,9 +119,7 @@ export default function PlayerSection({
                         ) : (
                             <>
                                 <Play aria-hidden className="relative size-12" />
-                                <p className="relative text-sm">
-                                    No playable sources on {provider}
-                                </p>
+                                <p className="relative text-sm">No playable sources right now</p>
                             </>
                         )}
                     </div>

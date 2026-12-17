@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { fetchSources, type StreamSourceDto } from '@/api/stream';
+import { fetchSources, fetchStreamProviders, type StreamSourceDto } from '@/api/stream';
 import { formatWait, getErrorMessage, retryAfterMs } from '@/lib/apiError';
 import { autoRetryWait, type WatchSelection } from './watch-selection';
 
 /** Resolve-on-play: browsing episodes costs no provider calls and no video buffering.
- * Nothing resolves until play() is called, and picking another episode or provider
- * drops back to "not requested" by itself. */
-export function usePlayback(provider: string | null, selection: WatchSelection) {
+ * Nothing resolves until play() is called, and picking another episode drops back
+ * to "not requested" by itself. The backend picks (and fails over between) providers;
+ * switchProvider() only moves one to the front of its chain. */
+export function usePlayback(selection: WatchSelection) {
     const { mediaType, tmdbId, season, episode } = selection;
-    const key = `${provider}|${mediaType}|${tmdbId}|${season}|${episode}`;
+    // Sticky for the page: a provider picked in the source menu stays first for the next episode.
+    const [preferred, setPreferred] = useState<string | null>(null);
+    const key = `${mediaType}|${tmdbId}|${season}|${episode}|${preferred ?? ''}`;
 
     const [requestedFor, setRequestedFor] = useState<string | null>(null);
     // Forgotten as soon as the selection moves, so coming back to it (a pick, or the page
@@ -25,15 +28,27 @@ export function usePlayback(provider: string | null, selection: WatchSelection) 
     const [retry, setRetry] = useState(0);
     const attempts = useRef({ selection: '', count: 0 });
 
+    // The source menu's provider list; without it the menu just offers the current provider.
+    const [providers, setProviders] = useState<string[]>([]);
+    useEffect(() => {
+        fetchStreamProviders()
+            .then(setProviders)
+            .catch(() => {});
+    }, []);
+
     // Cancelled runs stay silent — that's what keeps a fast chip-flip from spamming toasts.
     useEffect(() => {
-        if (!provider || !requested) return;
+        if (!requested) return;
         let cancelled = false;
         let retryTimer: ReturnType<typeof setTimeout> | undefined;
-        fetchSources(provider, mediaType, tmdbId, season, episode)
+        fetchSources(mediaType, tmdbId, season, episode, preferred ?? undefined)
             .then((sources) => {
                 if (cancelled) return;
                 attempts.current = { selection: key, count: 0 };
+                const answered = sources[0]?.provider;
+                if (preferred && answered && answered !== preferred) {
+                    toast.info(`${preferred} has nothing for this — playing from ${answered}`);
+                }
                 setResolved({ key, sources });
             })
             .catch((error) => {
@@ -50,7 +65,7 @@ export function usePlayback(provider: string | null, selection: WatchSelection) 
                 const tooMany = retryAfterMs(error);
                 toast.error(
                     tooMany === null
-                        ? getErrorMessage(error, `Could not resolve sources from ${provider}`)
+                        ? getErrorMessage(error, 'Could not resolve sources')
                         : `Too many requests — try again in ${formatWait(tooMany)}`,
                     { id: 'resolve-retry' },
                 );
@@ -60,7 +75,7 @@ export function usePlayback(provider: string | null, selection: WatchSelection) 
             cancelled = true;
             clearTimeout(retryTimer);
         };
-    }, [provider, mediaType, tmdbId, season, episode, key, requested, retry]);
+    }, [mediaType, tmdbId, season, episode, preferred, key, requested, retry]);
 
     const sources = requested && resolved?.key === key ? resolved.sources : null;
 
@@ -69,5 +84,19 @@ export function usePlayback(provider: string | null, selection: WatchSelection) 
         setRequestedFor(key);
     }
 
-    return { requested, resolving: requested && sources === null, sources, play };
+    /** Re-resolve with this provider first; the player remounts and resumes where it was. */
+    function switchProvider(provider: string) {
+        setPreferred(provider);
+        setResolved(null);
+        setRequestedFor(`${mediaType}|${tmdbId}|${season}|${episode}|${provider}`);
+    }
+
+    return {
+        requested,
+        resolving: requested && sources === null,
+        sources,
+        providers,
+        play,
+        switchProvider,
+    };
 }

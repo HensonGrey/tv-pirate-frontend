@@ -2,7 +2,7 @@ import '@vidstack/react/player/styles/default/theme.css';
 import '@vidstack/react/player/styles/default/layouts/video.css';
 import '@vidstack/react/player/styles/default/gestures.css';
 
-import { useState, type RefObject } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import { MediaPlayer, MediaProvider, Poster, SeekButton } from '@vidstack/react';
 import {
     DefaultTooltip,
@@ -26,6 +26,8 @@ interface VideoPlayerProps {
     onResumeConsumed: () => void;
     lastPositionRef: RefObject<number>;
     playingRef: RefObject<boolean>;
+    /** The source switcher, rendered at the end of the settings menu. */
+    sourceMenu: ReactNode;
 }
 
 /** The video itself: vidstack's player with its controls, the captions, the subtitle
@@ -45,6 +47,7 @@ export default function VideoPlayer({
     onResumeConsumed,
     lastPositionRef,
     playingRef,
+    sourceMenu,
 }: VideoPlayerProps) {
     // Manual sync shift in half-second ticks: every sub file is timed to its
     // own release, so a constant offset against the stream is normal —
@@ -84,10 +87,17 @@ export default function VideoPlayer({
                 // whole runtime, so swipes and page scrolls jumped it. The bar still seeks.
                 noScrubGesture
                 slots={{
-                    settingsMenuItemsEnd:
-                        cues.length > 0 ? (
-                            <SubtitleDelayMenu delay={subtitleDelay} onChange={setSubtitleDelay} />
-                        ) : undefined,
+                    settingsMenuItemsEnd: (
+                        <>
+                            {sourceMenu}
+                            {cues.length > 0 && (
+                                <SubtitleDelayMenu
+                                    delay={subtitleDelay}
+                                    onChange={setSubtitleDelay}
+                                />
+                            )}
+                        </>
+                    ),
                     // Phones: around the big play button. Otherwise: after the bar's play button.
                     smallLayout: {
                         beforePlayButton: <SkipButton seconds={-10} />,
